@@ -1,9 +1,7 @@
 import os
 import sqlite3
 import tempfile
-import textwrap
 import urllib.parse
-from datetime import datetime
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -23,7 +21,7 @@ st.set_page_config(
     page_title="تدوين المخالفات السلوكية والتعليمية والانضباط المدرسي - متوسطة الثغر النموذجية الأهلية",
     page_icon="🏫",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="collapsed"
 )
 
 ##### Global CSS Rules for RTL and Professional Styling
@@ -81,12 +79,59 @@ html, body, [class*="css"], div, p, span, h1, h2, h3, h4, h5, h6, input, button,
 }
 .info-label { font-weight: bold; color: #64748b; display: block; font-size: 11px; margin-bottom: 2px; }
 .info-value { color: #1e293b; font-weight: 600; }
+
+/* ===== Top navigation redesign: sidebar removed from view ===== */
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
+[data-testid="collapsedControl"], [data-testid="stExpandSidebarButton"] { display: none !important; }
+[data-testid="stHeader"] { background: transparent; }
+.main .block-container { padding-top: 0.7rem; padding-bottom: 2.5rem; max-width: 1240px; }
+.top-banner { margin-bottom: 14px !important; }
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-title),
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-auth-title) {
+    background: #ffffff; border: 1px solid #dbe4f0; border-radius: 14px;
+    box-shadow: 0 3px 14px rgba(30,60,114,0.08); padding: 6px 14px 12px 14px; margin-bottom: 14px;
+}
+.top-nav-title, .top-auth-title { font-weight: 800; color: #1e3c72; font-size: 15px; margin: 4px 0 8px 0; }
+div[data-testid="stSegmentedControl"] { width: 100%; }
+div[data-testid="stSegmentedControl"] > div { flex-wrap: wrap; gap: 6px; width: 100%; }
+div[data-testid="stSegmentedControl"] button {
+    min-height: 44px; border-radius: 10px !important; font-weight: 700; flex: 1 1 auto;
+    border: 1px solid #cbd5e1 !important; background: #f1f5f9; color: #1e3c72; transition: all .15s ease;
+}
+div[data-testid="stSegmentedControl"] button:hover { background: #e2e8f0; }
+div[data-testid="stSegmentedControl"] button[aria-checked="true"],
+div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {
+    background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%) !important; color: #ffffff !important;
+    border-color: #1e3c72 !important; box-shadow: 0 3px 10px rgba(30,60,114,0.28);
+}
+div[data-testid="stRadio"] > div { flex-wrap: wrap; gap: 6px; }
+div[data-testid="stRadio"] label { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 14px; font-weight: 700; }
+.st-key-btn_login_side button { margin-top: 1.72rem; }
+.stButton > button, .stLinkButton > a, .stFormSubmitButton > button {
+    border-radius: 10px; font-weight: 700; min-height: 42px; transition: all .15s ease;
+}
+.stButton > button:hover, .stFormSubmitButton > button:hover { border-color: #2a5298; color: #1e3c72; box-shadow: 0 3px 10px rgba(30,60,114,0.15); }
+div[data-baseweb="input"] > div, div[data-baseweb="select"] > div, div[data-baseweb="textarea"] > div { border-radius: 10px !important; }
+div[data-testid="stExpander"] { border-radius: 12px; border-color: #dbe4f0; background: #ffffff; }
+button[data-baseweb="tab"] { font-weight: 700; }
+div[data-testid="stDataFrame"] { border-radius: 12px; overflow: hidden; }
+@media (max-width: 700px) {
+    .top-banner { padding: 16px 14px !important; }
+    .top-banner h2 { font-size: 19px !important; line-height: 1.5; }
+    div[data-testid="stSegmentedControl"] button { flex: 1 1 44%; font-size: 13px; }
+    .st-key-btn_login_side button { margin-top: 0; }
+}
+@media print {
+    .top-banner, [data-testid="stHeader"],
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-title),
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-auth-title) { display: none !important; }
+}
 </style>
 """, unsafe_allow_html=True)
 
 ##### Main Top Header Banner
 st.markdown("""
-<div style="background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%); padding: 22px 25px; border-radius: 12px; color: white; margin-bottom: 25px; box-shadow: 0 4px 12px rgba(30,60,114,0.15); text-align: center;">
+<div class="top-banner" style="background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%); padding: 22px 25px; border-radius: 12px; color: white; margin-bottom: 25px; box-shadow: 0 4px 12px rgba(30,60,114,0.15); text-align: center;">
     <h2 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800;">🏫 نظام تدوين المخالفات السلوكية والانضباط المدرسي</h2>
     <p style="margin: 6px 0 0 0; color: #e2e8f0; font-size: 14px;">متوسطة الثغر النموذجية الأهلية - الإشراف والمتابعة اليومية</p>
 </div>
@@ -357,10 +402,16 @@ def init_db():
     conn.commit()
     conn.close()
 
-init_db()
-
-def fetch_teachers():
+@st.cache_resource(show_spinner=False)
+def _ensure_db_initialized():
+    """Run the (unchanged) seeding init once per process, not on every rerun."""
     init_db()
+    return True
+
+_ensure_db_initialized()
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_teachers():
     conn = get_connection()
     df = pd.read_sql_query("SELECT name FROM teachers ORDER BY name", conn)
     conn.close()
@@ -411,6 +462,7 @@ def get_student_phone(student_id_or_name=None, student_name=None):
         if phone:
             c.execute("UPDATE students SET phone = ? WHERE id = ? OR name = ?", (phone, sid, sname))
             conn.commit()
+            fetch_students.clear()
             
     conn.close()
     return phone
@@ -425,6 +477,7 @@ def update_student_phone(student_id_or_name, new_phone):
     p_val = str(new_phone).strip()
     c.execute("UPDATE students SET phone = ? WHERE id = ? OR TRIM(id) = ? OR name = ? OR TRIM(name) = ?", (p_val, val, val, val, val))
     conn.commit()
+    fetch_students.clear()
     conn.close()
     return True
 
@@ -462,8 +515,8 @@ def generate_whatsapp_link(phone_num, rep_id, student_name, grade, section, teac
     else:
         return f"https://wa.me/?text={encoded_msg}"
 
+@st.cache_data(ttl=300, show_spinner=False)
 def fetch_students(grade=None, section=None):
-    init_db()
     conn = get_connection()
     query = "SELECT id, name, grade, section, phone FROM students WHERE 1=1"
     params = []
@@ -476,12 +529,6 @@ def fetch_students(grade=None, section=None):
     query += " ORDER BY name"
     df = pd.read_sql_query(query, conn, params=params)
 
-    if df.empty:
-        init_db()
-        conn2 = get_connection()
-        df = pd.read_sql_query(query, conn2, params=params)
-        conn2.close()
-        
     conn.close()
     return df
 
@@ -728,47 +775,62 @@ def render_bulk_notification_section():
 
 
 ##### ==========================================
-##### 3. Sidebar Navigation & Login Handling
+##### 3. Top Navigation & Login Handling (sidebar removed)
 ##### ==========================================
-st.sidebar.title("📌 القائمة الرئيسية")
-page = st.sidebar.radio(
-    "اختر الشاشة المطلوب الانتقال إليها:",
-    [
-        "👨‍🏫 شاشة المعلم (رصد مخالفة)",
-        "👨‍💼 شاشة وكيل شؤون الطلاب",
-        "📢 إرسال إشعارات جماعية",
-        "🔍 البحث الشامل عن طالب",
-        "⚙️ إدارة بيانات الطلاب",
-        "🖨️ طباعة وتصدير التقرير"
-    ]
-)
-st.sidebar.markdown("---")
+PAGES = ['👨\u200d🏫 شاشة المعلم (رصد مخالفة)', '👨\u200d💼 شاشة وكيل شؤون الطلاب', '📢 إرسال إشعارات جماعية', '🔍 البحث الشامل عن طالب', '⚙️ إدارة بيانات الطلاب', '🖨️ طباعة وتصدير التقرير']
+_PAGE_SHORT_LABELS = {'👨\u200d🏫 شاشة المعلم (رصد مخالفة)': '👨\u200d🏫 شاشة المعلم', '👨\u200d💼 شاشة وكيل شؤون الطلاب': '👨\u200d💼 وكيل شؤون الطلاب', '📢 إرسال إشعارات جماعية': '📢 إشعارات جماعية', '🔍 البحث الشامل عن طالب': '🔍 البحث عن طالب', '⚙️ إدارة بيانات الطلاب': '⚙️ إدارة الطلاب', '🖨️ طباعة وتصدير التقرير': '🖨️ طباعة التقرير'}
 
-PROTECTED_PAGES = [
-    "👨‍💼 شاشة وكيل شؤون الطلاب",
-    "📢 إرسال إشعارات جماعية",
-    "🔍 البحث الشامل عن طالب",
-    "⚙️ إدارة بيانات الطلاب",
-    "🖨️ طباعة وتصدير التقرير"
-]
+with st.container(border=True):
+    st.markdown('<div class="top-nav-title">📌 القائمة الرئيسية</div>', unsafe_allow_html=True)
+    if hasattr(st, "segmented_control"):
+        page = st.segmented_control(
+            "اختر الشاشة المطلوب الانتقال إليها:",
+            PAGES,
+            default=PAGES[0],
+            format_func=lambda p: _PAGE_SHORT_LABELS.get(p, p),
+            key="top_page_nav",
+            label_visibility="collapsed",
+        )
+    else:  # older Streamlit fallback: same choices, horizontal pills
+        page = st.radio(
+            "اختر الشاشة المطلوب الانتقال إليها:",
+            PAGES,
+            horizontal=True,
+            format_func=lambda p: _PAGE_SHORT_LABELS.get(p, p),
+            key="top_page_nav",
+            label_visibility="collapsed",
+        )
+    if not page:  # segmented control can be deselected; stay on the last screen
+        page = st.session_state.get("_last_page", PAGES[0])
+    st.session_state["_last_page"] = page
 
-##### Global Sidebar Authentication Check for All Protected Pages
+PROTECTED_PAGES = ['👨\u200d💼 شاشة وكيل شؤون الطلاب', '📢 إرسال إشعارات جماعية', '🔍 البحث الشامل عن طالب', '⚙️ إدارة بيانات الطلاب', '🖨️ طباعة وتصدير التقرير']
+
+##### Top Authentication Bar for All Protected Pages (was: sidebar login/logout)
 if page in PROTECTED_PAGES:
-    if not st.session_state.authenticated:
-        st.sidebar.markdown("---")
-        st.sidebar.subheader("🔒 تسجيل الدخول")
-        password_input = st.sidebar.text_input("أدخل كلمة المرور:", type="password", key="pwd_input_side")
-        if st.sidebar.button("تسجيل الدخول", key="btn_login_side"):
-            if password_input == "9009":
-                st.session_state.authenticated = True
-                st.sidebar.success("تم تسجيل الدخول بنجاح!")
-                st.rerun()
-            else:
-                st.sidebar.error("❌ كلمة المرور غير صحيحة!")
-    else:
-        if st.sidebar.button("🔒 تسجيل الخروج", key="logout_btn"):
-            st.session_state.authenticated = False
-            st.rerun()
+    with st.container(border=True):
+        if not st.session_state.authenticated:
+            st.markdown('<div class="top-auth-title">🔒 تسجيل الدخول</div>', unsafe_allow_html=True)
+            _col_pwd, _col_btn = st.columns([3, 1])
+            with _col_pwd:
+                password_input = st.text_input("أدخل كلمة المرور:", type="password", key="pwd_input_side")
+            with _col_btn:
+                _login_clicked = st.button("تسجيل الدخول", key="btn_login_side", use_container_width=True)
+            if _login_clicked:
+                if password_input == "9009":
+                    st.session_state.authenticated = True
+                    st.success("تم تسجيل الدخول بنجاح!")
+                    st.rerun()
+                else:
+                    st.error("❌ كلمة المرور غير صحيحة!")
+        else:
+            _col_state, _col_out = st.columns([3, 1])
+            with _col_state:
+                st.markdown('<div class="top-auth-title">✅ تم تسجيل الدخول</div>', unsafe_allow_html=True)
+            with _col_out:
+                if st.button("🔒 تسجيل الخروج", key="logout_btn", use_container_width=True):
+                    st.session_state.authenticated = False
+                    st.rerun()
 
 ##### ==========================================
 ##### GLOBAL PROTECTED PAGES LOGIN ENFORCEMENT
@@ -846,7 +908,7 @@ elif page == "👨‍🏫 شاشة المعلم (رصد مخالفة)":
 elif page == "👨‍💼 شاشة وكيل شؤون الطلاب":
     st.subheader("👨‍💼 شاشة وكيل شؤون الطلاب - معالجة البلاغات واتخاذ الإجراءات")
 
-    init_db()
+    _ensure_db_initialized()
     conn = get_connection()
     incidents_df = pd.read_sql_query("SELECT * FROM incidents ORDER BY id DESC", conn)
     conn.close()
@@ -1148,6 +1210,7 @@ elif page == "⚙️ إدارة بيانات الطلاب":
         
         if st.button("🔄 إدراج واستعادة جميع الطلاب الافتراضيين (167 طالب)", key="reseed_btn"):
             init_db()
+            fetch_students.clear()
             st.success("تمت إعادة تعبئة قاعدة البيانات بجميع الطلاب الـ 167 بنجاح!")
             st.rerun()
             
@@ -1183,6 +1246,7 @@ elif page == "⚙️ إدارة بيانات الطلاب":
                     try:
                         c.execute("INSERT INTO students (id, name, grade, section, phone) VALUES (?, ?, ?, ?, ?)", (new_id.strip(), new_name.strip(), new_grade, new_section, new_phone.strip()))
                         conn.commit()
+                        fetch_students.clear()
                         st.success(f"تمت إضافة الطالب ({new_name}) بنجاح!")
                     except sqlite3.IntegrityError:
                         st.error("رقم الطالب/الهوية هذا موجود مسبقاً في قاعدة البيانات!")
@@ -1202,6 +1266,7 @@ elif page == "⚙️ إدارة بيانات الطلاب":
                 c = conn.cursor()
                 c.execute("DELETE FROM students WHERE id = ?", (del_id,))
                 conn.commit()
+                fetch_students.clear()
                 conn.close()
                 st.success(f"تم حذف الطالب ({del_name}) نهائياً من قاعدة البيانات!")
                 st.rerun()
@@ -1225,6 +1290,7 @@ elif page == "⚙️ إدارة بيانات الطلاب":
                 c = conn.cursor()
                 c.execute("UPDATE students SET grade = ?, section = ? WHERE id = ?", (target_grade, target_section, tr_id))
                 conn.commit()
+                fetch_students.clear()
                 conn.close()
                 st.success(f"تم نقل الطالب ({tr_name}) إلى ({target_grade} - {target_section}) بنجاح!")
                 st.rerun()
@@ -1326,7 +1392,7 @@ elif page == "🖨️ طباعة وتصدير التقرير":
         report_html = f"""
         <style>
         @media print {{
-            [data-testid="stSidebar"], header, footer, .stButton, .stSelectbox, .stTextInput, iframe, hr {{
+            [data-testid="stSidebar"], header, footer, .stButton, .stSelectbox, .stTextInput, iframe, hr, .top-banner, div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-title), div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-auth-title) {{
                 display: none !important;
             }}
             .a4-print-report {{
